@@ -44,7 +44,8 @@ dotfiles/
 │       ├── functions.sh    #   ask(), wtreset()
 │       ├── history.sh      #   big history, timestamps, shared live across all shells
 │       ├── options.sh      #   shopt + readline (`bind`) overrides
-│       └── completions.sh  #   git completion for the `g`/`gco`/... aliases, git-town
+│       ├── completions.sh  #   git completion for the `g`/`gco`/... aliases, git-town
+│       └── tokens.sh       #   env-var tokens from 1Password, one prompt per login (sourced LAST)
 ├── git/
 │   └── .config/git/
 │       ├── config          # → ~/.config/git/config — aliases, rebase/diff/rerere, delta
@@ -231,10 +232,54 @@ stow -D tmux        # -D = delete: removes the symlinks, leaves the repo untouch
 - **Never commit `~/.config/omarchy/shell.json`.** The clock plugin's
   `calendars` entries hold secret ICS URLs (anyone with one can read that
   calendar). `.gitignore` blocks `shell.json` for that reason.
+- Tokens for the shell live in 1Password, not here: `tokens.sh` exports them
+  at runtime (see "Shell tokens from 1Password" below). Only the item name
+  and account are in the repo.
 - Machine-specific values, if any get added later, go in a gitignored
   `local.conf` with a committed `local.conf.example` template. None needed yet.
 
 ## Notes / dependencies
+
+### Shell tokens from 1Password (`shell/.config/shell/tokens.sh`)
+
+Env-var tokens (`GITHUB_TOKEN` and the like) come from **one 1Password item**,
+`dotfiles-secrets` in the personal account `my.1password.com`. Every field whose
+**label** is an env-var name (`^[A-Z_][A-Z0-9_]*$`) is exported with its value;
+other fields and the notes are ignored. To add a token: add a field to that item
+labelled with the variable name, then run `secrets refresh`.
+
+How a new shell gets them (`.bashrc` sources `tokens.sh` last, because a
+Ctrl-C'd unlock prompt stops bash reading the rest of the file):
+
+1. If the cache `$XDG_RUNTIME_DIR/dotfiles-secrets.env` (RAM only, mode 600,
+   gone at logout/reboot) exists, it is sourced. No 1Password call, no prompt.
+   This also applies to non-interactive shells, so scripts and agents started
+   from a terminal get the tokens.
+2. Otherwise, only in an interactive, non-SSH terminal: take a `flock` on
+   `dotfiles-secrets.env.lock`, check the cache again (another terminal may
+   have filled it while this one waited), print a line saying what the
+   1Password prompt is for, run `op item get … --reveal --format json` with a
+   30 s timeout, turn the fields into `export NAME='value'` lines with `jq`,
+   write them to the cache and source it.
+
+So there is **one 1Password prompt per login**, even when several terminals
+open at once. The 1Password dialog itself can't show a custom title from `op`,
+so the explanation is the yellow `1Password: unlocking item …` line in the
+terminal.
+
+The cache always starts with a `# dotfiles-secrets cache, <date>` header line.
+That is deliberate: until 2026-12-12 an item with no env-var fields produced an
+*empty* cache, which counted as "not loaded", so every new shell prompted again.
+`tokens.sh` now also warns when the item has no exportable fields.
+
+Commands: `secrets` (load, asks only if there is no cache), `secrets refresh`
+(re-fetch after changing the item), `secrets lock` (delete the cache and unset
+the vars in this shell), `secrets list` (names only, never values).
+
+Overrides, set in `env.sh`: `DOTFILES_SECRETS_ITEM`, `DOTFILES_SECRETS_ACCOUNT`,
+`DOTFILES_SECRETS_TIMEOUT` (default 30), `DOTFILES_SECRETS_AUTOLOAD=0` (never
+prompt at shell start; run `secrets` by hand). Over SSH it never prompts,
+because the unlock dialog would appear on this machine's screen.
 
 ### Herdr app (`herdr-app/`)
 
@@ -391,6 +436,8 @@ stow -D tmux        # -D = delete: removes the symlinks, leaves the repo untouch
 | Fades at the wrong time | Wrong lat/long in `~/.config/omarchy/nightlight-schedule.toml`. Check with `omarchy-nightlight-schedule schedule`. |
 | Screen still locks during video | `systemctl --user status wayland-pipewire-idle-inhibit`. Confirm audio is actually playing: `pw-dump \| grep -A2 'Stream/Output/Audio'`. Muted video won't inhibit — use the bar's Stay Awake toggle. |
 | Screen now *never* locks | The inhibitor may be stuck on. Check with `systemctl --user stop wayland-pipewire-idle-inhibit && wayland-pipewire-idle-inhibit -v INFO` and watch for `DISABLED` when audio stops. |
+| A 1Password prompt on every new terminal | The cache isn't being kept. `stat $XDG_RUNTIME_DIR/dotfiles-secrets.env` should show a file starting with the `# dotfiles-secrets cache` header; if it's missing or empty, check `~/.config/shell/tokens.sh` is the current version. |
+| `secrets list` prints nothing | The item `dotfiles-secrets` has no fields labelled like env vars. Add e.g. a `GITHUB_TOKEN` field in 1Password, then `secrets refresh`. |
 | tmux plugins not loading (no cpu/ram %) | `prefix + I`, or re-run `./install.sh`. |
 | A custom Hyprland bind does nothing | Check it's in `~/.config/hypr/bindings.lua` (a symlink into this repo), that a default isn't shadowing it (`omarchy menu keybindings --print` shows a key twice if `hl.unbind` is missing), then `hyprctl reload && hyprctl configerrors`. |
 | After `omarchy update`, personal hypr config is ignored | Confirm `~/.config/hypr/hyprland.lua` still `require`s `hypr.bindings` and `hypr.autostart` — `omarchy refresh hyprland` resets it to upstream's list. |

@@ -49,3 +49,7 @@ esac
 # pnpm end
 
 . "$HOME/.local/share/../bin/env"
+
+# 1Password tokens LAST: if its unlock prompt hangs or is Ctrl-C'd, bash stops
+# reading this file, so nothing else may come after it.
+[ -f ~/.config/shell/tokens.sh ] && source ~/.config/shell/tokens.sh
