@@ -182,6 +182,23 @@ def read_temperature():
     return int(digits) if digits else None
 
 
+def hyprsunset_instance():
+    """pid:start-time of the running hyprsunset, or None.
+
+    A new instance (login, crash, restart) starts at 6500K, which must not be
+    mistaken for the user toggling the night light; the top-bar toggle talks to
+    the running instance over IPC and does not change this value.
+    """
+    try:
+        pid = subprocess.run(["pgrep", "-xo", "hyprsunset"], capture_output=True,
+                             text=True, timeout=5).stdout.split()[0]
+        with open(f"/proc/{pid}/stat") as fh:
+            start = fh.read().rsplit(")", 1)[1].split()[19]
+    except (OSError, subprocess.SubprocessError, IndexError):
+        return None
+    return f"{pid}:{start}"
+
+
 def ensure_running():
     if read_temperature() is not None:
         return True
@@ -244,8 +261,17 @@ def cmd_tick(cfg, dry_run):
         return 1
 
     current = read_temperature()
+    instance = hyprsunset_instance()
 
-    if cfg.get("respect_manual_override", True):
+    if instance is not None and state.get("hyprsunset_instance") != instance:
+        # Fresh hyprsunset: whatever we (or the user) set before is gone, so a
+        # mismatch now is not a manual override. Start over from the schedule.
+        if state.get("hyprsunset_instance") is not None or "last_applied" in state:
+            print(f"hyprsunset (re)started ({current}K); applying the schedule")
+        state.pop("override_segment", None)
+        state.pop("last_applied", None)
+        state["hyprsunset_instance"] = instance
+    elif cfg.get("respect_manual_override", True):
         override = state.get("override_segment")
         if override == segment:
             return 0  # still inside the stretch the user overrode

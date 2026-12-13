@@ -432,6 +432,7 @@ because the unlock dialog would appear on this machine's screen.
 | `go install` / nvim clone fails to fetch | Need SSH access to the private repos. Check `ssh -T git@github.com`; for `go install`, confirm the `url."git@github.com:LajnaLegenden/".insteadOf` rewrite is set (the hook sets it). |
 | tmux statusline has no colors | Expected in v1 (matugen deferred). Comes back with the theming version. |
 | Night light never changes | `systemctl --user status omarchy-nightlight-schedule.timer`; check `hyprctl hyprsunset temperature` answers (hyprsunset must be running — `autostart.lua` starts it). |
+| Night light off after login/reboot | Fixed 2026-12-13: the scheduler's state outlives a reboot, so a fresh hyprsunset at 6500K looked like a manual toggle and paused the schedule for the night. It now stores hyprsunset's pid+start time (`hyprsunset_instance` in the state file) and treats a new instance as a restart, not an override. Check `journalctl --user -u omarchy-nightlight-schedule`. |
 | Night light stuck at one temperature | A manual toggle pauses the schedule until the current stretch ends. To resume now: `rm ~/.local/state/omarchy/nightlight-schedule.json`. |
 | Fades at the wrong time | Wrong lat/long in `~/.config/omarchy/nightlight-schedule.toml`. Check with `omarchy-nightlight-schedule schedule`. |
 | Screen still locks during video | `systemctl --user status wayland-pipewire-idle-inhibit`. Confirm audio is actually playing: `pw-dump \| grep -A2 'Stream/Output/Audio'`. Muted video won't inhibit — use the bar's Stay Awake toggle. |
